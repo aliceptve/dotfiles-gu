@@ -142,8 +142,13 @@ interactive_checks() {
 
       command -v starship >/dev/null
       type _init_completion >/dev/null
-      complete -p git >/dev/null
       alias ll >/dev/null
+
+      # Bash-completion loads Git lazily on first use.
+      if ! complete -p git >/dev/null 2>&1; then
+        _completion_loader git
+      fi
+      complete -p git >/dev/null
 
       [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]]
 
