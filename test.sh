@@ -107,7 +107,8 @@ printf "  checking idempotency...\n"
 ./install.sh
 
 DOTFILES_DIR=/workspace/dotfiles
-SOURCE_LINE="source \"$DOTFILES_DIR/bashrc\""
+BASH_SOURCE_LINE="export DOTFILES_DIR=\"$DOTFILES_DIR\"; source \"$DOTFILES_DIR/bashrc\""
+ZSH_SOURCE_LINE="export DOTFILES_DIR=\"$DOTFILES_DIR\"; source \"$DOTFILES_DIR/zshrc\""
 
 PASS=0
 FAIL=0
@@ -133,7 +134,7 @@ starship_installed() {
   mise exec -- starship --version >/dev/null 2>&1
 }
 
-interactive_checks() {
+bash_checks() {
   local output
 
   if ! output="$(
@@ -177,6 +178,53 @@ interactive_checks() {
   fi
 }
 
+zsh_checks() {
+  local output
+
+  if ! output="$(
+    zsh -df -i -c '
+      fail() {
+        printf "Failed: %s\n" "$1" >&2
+        exit 1
+      }
+
+      source "$HOME/.zshrc" ||
+        fail ".zshrc failed to load"
+
+      (( $+commands[starship] )) ||
+        fail "starship is not on PATH"
+
+      (( $+functions[compdef] )) ||
+        fail "zsh completion did not initialise"
+
+      (( $+aliases[ll] )) ||
+        fail "aliases did not load"
+
+      [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]] ||
+        fail "STARSHIP_CONFIG is incorrect"
+
+      starship --version >/dev/null 2>&1 ||
+        fail "starship cannot execute"
+
+      starship init zsh >/dev/null ||
+        fail "starship zsh initialisation failed"
+
+      if [[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
+        (( $+functions[_zsh_autosuggest_start] )) ||
+          fail "zsh-autosuggestions did not load"
+      fi
+
+      if [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
+        (( $+functions[_zsh_highlight] )) ||
+          fail "zsh-syntax-highlighting did not load"
+      fi
+    ' 2>&1
+  )"; then
+    printf '%s\n' "$output" >&2
+    return 1
+  fi
+}
+
 printf '\nRunning checks...\n'
 
 check \
@@ -189,11 +237,19 @@ check \
 
 check \
   "Bash configuration is sourced exactly once" \
-  contains_once "$HOME/.bashrc" "$SOURCE_LINE"
+  contains_once "$HOME/.bashrc" "$BASH_SOURCE_LINE"
+
+check \
+  "zsh configuration is sourced exactly once" \
+  contains_once "$HOME/.zshrc" "$ZSH_SOURCE_LINE"
 
 check \
   "interactive Bash starts with completions and Starship" \
-  interactive_checks
+  bash_checks
+
+check \
+  "interactive zsh starts with completions and Starship" \
+  zsh_checks
 
 printf '\n'
 if [[ "$FAIL" -gt 0 ]]; then
