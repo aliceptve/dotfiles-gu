@@ -10,6 +10,17 @@ sudo apt-get install -y \
   zsh-autosuggestions \
   zsh-syntax-highlighting
 
+###
+# Copilot instructions
+###
+
+mkdir -p "$HOME/.copilot/instructions"
+cp .copilot/instructions/writing-style.instructions.md "$HOME/.copilot/instructions/"
+
+###
+# Shell configuration
+###
+
 command -v mise >/dev/null 2>&1 || {
   echo "mise is required but was not found" >&2
   exit 1
