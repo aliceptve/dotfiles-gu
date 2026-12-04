@@ -1,40 +1,29 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-###
-# Determine how to run privileged commands
-###
+dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ $(id -u) -eq 0 ]]; then
-  SUDO=""
-elif command -v sudo &>/dev/null; then
-  SUDO="sudo"
-else
-  printf "Error: not running as root and sudo is not available.\n" >&2
+sudo apt-get update
+sudo apt-get install -y bash-completion
+
+if ! command -v mise >/dev/null 2>&1; then
+  echo "mise is required but was not found" >&2
   exit 1
 fi
 
-###
-# install tools
-###
-
-if command -v apt-get &>/dev/null; then
-  $SUDO apt-get update -q
-else
-  printf "Warning: apt-get not available, skipping apt-get update.\n" >&2
+if ! command -v starship >/dev/null 2>&1; then
+  mise use starship@latest --global
 fi
 
+mkdir -p "$HOME/.config"
+ln -sfn \
+  "$dotfiles_dir/starship.toml" \
+  "$HOME/.config/starship.toml"
 
-###
-# Copilot instructions
-###
+touch "$HOME/.bashrc"
 
-mkdir -p ~/.copilot/instructions
-cp .copilot/instructions/writing-style.instructions.md ~/.copilot/instructions/
+source_line="source \"$dotfiles_dir/bashrc\""
 
-
-###
-# Enable tools and set up aliases
-###
-
-printf "\n\n# Shell extras from aliceptve/dotfiles-gu\n\n" >> ~/.bash_aliases
-cat shell-extras.sh >> ~/.bash_aliases
+if ! grep -Fqx "$source_line" "$HOME/.bashrc"; then
+  printf '\n%s\n' "$source_line" >> "$HOME/.bashrc"
+fi
