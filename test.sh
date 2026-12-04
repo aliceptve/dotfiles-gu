@@ -251,11 +251,9 @@ check \
   "interactive zsh starts with completions and Starship" \
   zsh_checks
 
-if [[ -f "$HOME/.copilot/instructions/writing-style.instructions.md" ]]; then
-  check "copilot instructions are installed" "pass"
-else
-  check "copilot instructions are installed" "fail"
-fi
+check \
+  "copilot instructions are installed" \
+  test -f "$HOME/.copilot/instructions/writing-style.instructions.md"
 
 printf '\n'
 if [[ "$FAIL" -gt 0 ]]; then
