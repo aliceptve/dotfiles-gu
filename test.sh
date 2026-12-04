@@ -129,15 +129,31 @@ contains_once() {
   [[ "$(grep -Fxc "$2" "$1")" -eq 1 ]]
 }
 
+starship_installed() {
+  mise exec -- starship --version >/dev/null 2>&1
+}
+
 interactive_checks() {
-  bash --noprofile --rcfile "$HOME/.bashrc" -ic '
-    set -e
-    command -v starship >/dev/null
-    type _init_completion >/dev/null
-    alias ll >/dev/null
-    [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]]
-    starship init bash >/dev/null
-  '
+  local output
+
+  if ! output="$(
+    bash --noprofile --rcfile "$HOME/.bashrc" -ic '
+      set -e
+
+      command -v starship >/dev/null
+      type _init_completion >/dev/null
+      complete -p git >/dev/null
+      alias ll >/dev/null
+
+      [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]]
+
+      starship --version >/dev/null
+      starship init bash >/dev/null
+    ' 2>&1
+  )"; then
+    printf '%s\n' "$output" >&2
+    return 1
+  fi
 }
 
 printf '\nRunning checks...\n'
@@ -147,23 +163,16 @@ check \
   test -L "$HOME/.config/starship.toml"
 
 check \
-  "Starship is installed" \
-  command -v starship
+  "Starship is installed through mise" \
+  starship_installed
 
 check \
   "Bash configuration is sourced exactly once" \
   contains_once "$HOME/.bashrc" "$SOURCE_LINE"
 
 check \
-  "interactive Bash starts successfully" \
+  "interactive Bash starts with completions and Starship" \
   interactive_checks
-
-if command -v git >/dev/null 2>&1; then
-  check \
-    "Git completion is available" \
-    bash --noprofile -ic \
-      'source /usr/share/bash-completion/bash_completion; type __git_wrap__git_checkout'
-fi
 
 printf '\n'
 if [[ "$FAIL" -gt 0 ]]; then
