@@ -138,22 +138,38 @@ interactive_checks() {
 
   if ! output="$(
     bash --noprofile --rcfile "$HOME/.bashrc" -ic '
-      set -e
+      fail() {
+        printf "Failed: %s\n" "$1" >&2
+        exit 1
+      }
 
-      command -v starship >/dev/null
-      type _init_completion >/dev/null
-      alias ll >/dev/null
+      command -v starship >/dev/null ||
+        fail "starship is not on PATH"
 
-      # Bash-completion loads Git lazily on first use.
-      if ! complete -p git >/dev/null 2>&1; then
-        _completion_loader git
-      fi
-      complete -p git >/dev/null
+      type _init_completion >/dev/null 2>&1 ||
+        fail "bash-completion did not load"
 
-      [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]]
+      alias ll >/dev/null 2>&1 ||
+        fail "aliases did not load"
 
-      starship --version >/dev/null
-      starship init bash >/dev/null
+      git_completion=/usr/share/bash-completion/completions/git
+      [[ -r "$git_completion" ]] ||
+        fail "git completion script is unavailable"
+
+      source "$git_completion" ||
+        fail "git completion script failed to load"
+
+      complete -p git >/dev/null 2>&1 ||
+        fail "git completion was not registered"
+
+      [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]] ||
+        fail "STARSHIP_CONFIG is incorrect"
+
+      starship --version >/dev/null 2>&1 ||
+        fail "starship cannot execute"
+
+      starship init bash >/dev/null ||
+        fail "starship Bash initialisation failed"
     ' 2>&1
   )"; then
     printf '%s\n' "$output" >&2
