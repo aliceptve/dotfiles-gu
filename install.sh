@@ -15,7 +15,7 @@ sudo apt-get install -y \
 ###
 
 mkdir -p "$HOME/.copilot/instructions"
-cp .copilot/instructions/writing-style.instructions.md "$HOME/.copilot/instructions/"
+cp "$dotfiles_dir/.copilot/instructions/writing-style.instructions.md" "$HOME/.copilot/instructions/"
 
 ###
 # Shell configuration
