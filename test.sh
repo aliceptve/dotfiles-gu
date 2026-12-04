@@ -2,188 +2,180 @@
 
 set -euo pipefail
 
-DEFAULT_IMAGE="ubuntu:latest"
-REPO_URL="https://github.com/aliceptve/dotfiles-gu.git"
+DEFAULT_IMAGE="mcr.microsoft.com/devcontainers/base:ubuntu"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 IMAGE="$DEFAULT_IMAGE"
-MODE="manual"
-BRANCH=""
+MODE="auto"
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
-Start an ephemeral container, install dotfiles, then open an interactive shell
-or run automated checks.
+Test the dotfiles installer in an ephemeral container.
 
 OPTIONS:
-  --image IMAGE    Base Docker image to use (default: ${DEFAULT_IMAGE})
-  --branch BRANCH  Branch to check out (default: repo default branch)
-  --auto           Run automated checks instead of an interactive shell
-  -h, --help       Show this help message
+  --image IMAGE  Container image to use (default: ${DEFAULT_IMAGE})
+  --manual       Open an interactive shell after installation
+  -h, --help     Show this help message
 
 EXAMPLES:
   $(basename "$0")
-  $(basename "$0") --image mcr.microsoft.com/devcontainers/base:ubuntu
-  $(basename "$0") --branch my-feature
-  $(basename "$0") --auto
-  $(basename "$0") --auto --image ubuntu:24.04
+  $(basename "$0") --manual
+  $(basename "$0") --image ubuntu:24.04
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
-  case $1 in
+  case "$1" in
     --image)
-      if [[ $# -lt 2 ]]; then
-        printf "Error: --image requires an argument\n" >&2
-        usage >&2
+      [[ $# -ge 2 ]] || {
+        echo "Error: --image requires an argument" >&2
         exit 1
-      fi
+      }
       IMAGE="$2"
       shift 2
       ;;
-    --branch)
-      if [[ $# -lt 2 ]]; then
-        printf "Error: --branch requires an argument\n" >&2
-        usage >&2
-        exit 1
-      fi
-      BRANCH="$2"
-      shift 2
-      ;;
-    --auto)
-      MODE="auto"
+    --manual)
+      MODE="manual"
       shift
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
     *)
-      printf "Error: unknown option: %s\n" "$1" >&2
+      echo "Error: unknown option: $1" >&2
       usage >&2
       exit 1
       ;;
   esac
 done
 
-if ! command -v docker &>/dev/null; then
-  printf "Error: docker is not available on PATH. Install Docker and try again.\n" >&2
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Error: Docker is not available on PATH." >&2
   exit 1
 fi
 
-printf "\033[36mImage:\033[0m  %s\n" "$IMAGE"
-printf "\033[36mMode:\033[0m   %s\n" "$MODE"
-printf "\033[36mBranch:\033[0m %s\n\n" "${BRANCH:-(default)}"
+printf '\033[36mImage:\033[0m %s\n' "$IMAGE"
+printf '\033[36mMode:\033[0m  %s\n\n' "$MODE"
 
-case "$MODE" in
-  manual)
-    printf "Starting interactive session (container will be removed on exit)...\n"
-    # install.sh uses a relative path on its first line (>> .bash_aliases), so it must be
-    # invoked from the home directory for that path to resolve to ~/.bash_aliases correctly.
-    docker run --rm -it \
-      -e "DEBIAN_FRONTEND=noninteractive" \
-      "$IMAGE" \
-      bash -c "apt-get update -q \
-        && apt-get install -y -q sudo git \
-        && useradd -m -s /bin/bash testuser \
-        && echo 'testuser ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers \
-        && su - testuser -c 'cd ~ \
-          && git clone ${BRANCH:+--branch ${BRANCH} }${REPO_URL} dotfiles \
-          && pushd dotfiles \
-          && bash install.sh \
-          && popd \
-          && exec bash'"
-    ;;
-  auto)
-    printf "\033[1mInstalling dotfiles...\033[0m\n"
-    # Pass the repo URL as an environment variable so the single-quoted heredoc
-    # (which prevents outer-shell expansion) can still reference it inside the container.
-    docker run --rm -i \
-      -e "DEBIAN_FRONTEND=noninteractive" \
-      -e "DOTFILES_REPO=${REPO_URL}" \
-      -e "DOTFILES_BRANCH=${BRANCH}" \
-      "$IMAGE" \
-      bash -s <<'SCRIPT'
+DOCKER_ARGS=(
+  --rm
+  --env DEBIAN_FRONTEND=noninteractive
+  --env TEST_MODE="$MODE"
+  --volume "$REPO_DIR:/workspace/dotfiles:ro"
+)
+
+if [[ "$MODE" == "manual" ]]; then
+  DOCKER_ARGS+=(--interactive --tty)
+else
+  DOCKER_ARGS+=(--interactive)
+fi
+
+docker run "${DOCKER_ARGS[@]}" "$IMAGE" bash -s <<'SCRIPT'
 set -euo pipefail
-# Set up a non-root user with sudo to match real target environments.
-printf "  creating test user...\n" >&2
+
 apt-get update -q >/dev/null
-apt-get install -y -q sudo git >/dev/null
+apt-get install -y -q \
+  ca-certificates \
+  curl \
+  git \
+  sudo >/dev/null
+
 useradd -m -s /bin/bash testuser
 echo 'testuser ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
 
-# Write the test script so it can be executed as the non-root user.
-cat > /tmp/dotfiles-test.sh <<'TESTSCRIPT'
+su - testuser <<'TESTSCRIPT'
 set -euo pipefail
-cd ~
-printf "  cloning dotfiles...\n" >&2
-git clone -q ${DOTFILES_BRANCH:+--branch "$DOTFILES_BRANCH" }"$DOTFILES_REPO" dotfiles
-printf "  running install.sh...\n" >&2
-pushd dotfiles >/dev/null
-bash install.sh >/dev/null
-popd >/dev/null
-printf "  setup complete.\n" >&2
 
-# Non-interactive bash neither sources ~/.bash_aliases nor enables alias processing.
-# Both are required: shopt enables the alias table, source loads the definitions.
-shopt -s expand_aliases
-source ~/.bash_aliases
+export PATH="$HOME/.local/bin:$PATH"
+
+printf "  installing mise...\n"
+curl -fsSL https://mise.run | sh >/dev/null
+
+# Simulate the .bashrc entry that devenv creates.
+cat > "$HOME/.bashrc" <<'EOF'
+eval "$(mise activate bash)"
+EOF
+
+printf "  running install.sh...\n"
+cd /workspace/dotfiles
+./install.sh
+
+printf "  checking idempotency...\n"
+./install.sh
+
+DOTFILES_DIR=/workspace/dotfiles
+SOURCE_LINE="source \"$DOTFILES_DIR/bashrc\""
 
 PASS=0
 FAIL=0
 
 check() {
-  local desc="$1"
-  local result="$2"
-  if [[ "$result" == "pass" ]]; then
-    printf "  \033[32mPASS\033[0m: %s\n" "$desc"
+  local description="$1"
+  shift
+
+  if "$@"; then
+    printf '  \033[32mPASS\033[0m: %s\n' "$description"
     PASS=$((PASS + 1))
   else
-    printf "  \033[31mFAIL\033[0m: %s\n" "$desc"
+    printf '  \033[31mFAIL\033[0m: %s\n' "$description"
     FAIL=$((FAIL + 1))
   fi
 }
 
-printf "\n\033[1mRunning checks...\033[0m\n"
+contains_once() {
+  [[ "$(grep -Fxc "$2" "$1")" -eq 1 ]]
+}
 
-if [[ -f ~/.bash_aliases ]]; then
-  check ".bash_aliases exists" "pass"
-else
-  check ".bash_aliases exists" "fail"
+interactive_checks() {
+  bash --noprofile --rcfile "$HOME/.bashrc" -ic '
+    set -e
+    command -v starship >/dev/null
+    type _init_completion >/dev/null
+    alias ll >/dev/null
+    [[ "$STARSHIP_CONFIG" == "$HOME/.config/starship.toml" ]]
+    starship init bash >/dev/null
+  '
+}
+
+printf '\nRunning checks...\n'
+
+check \
+  "Starship configuration is linked" \
+  test -L "$HOME/.config/starship.toml"
+
+check \
+  "Starship is installed" \
+  command -v starship
+
+check \
+  "Bash configuration is sourced exactly once" \
+  contains_once "$HOME/.bashrc" "$SOURCE_LINE"
+
+check \
+  "interactive Bash starts successfully" \
+  interactive_checks
+
+if command -v git >/dev/null 2>&1; then
+  check \
+    "Git completion is available" \
+    bash --noprofile -ic \
+      'source /usr/share/bash-completion/bash_completion; type __git_wrap__git_checkout'
 fi
 
-if grep -q "aliceptve/dotfiles-gu" ~/.bash_aliases 2>/dev/null; then
-  check ".bash_aliases contains dotfiles header" "pass"
-else
-  check ".bash_aliases contains dotfiles header" "fail"
+printf '\n'
+if [[ "$FAIL" -gt 0 ]]; then
+  printf '\033[1;31mResults: %d passed, %d failed\033[0m\n' \
+    "$PASS" "$FAIL"
+  exit 1
 fi
 
-for name in la ll gatus hex2rgb cu gog; do
-  if type "$name" &>/dev/null; then
-    check "$name is available" "pass"
-  else
-    check "$name is available" "fail"
-  fi
-done
+printf '\033[1;32mResults: %d passed, 0 failed\033[0m\n' "$PASS"
 
-if [[ -f ~/.copilot/instructions/writing-style.instructions.md ]]; then
-  check "copilot instructions are installed" "pass"
-else
-  check "copilot instructions are installed" "fail"
+if [[ "${TEST_MODE:-auto}" == "manual" ]]; then
+  exec bash -l
 fi
-
-if [[ $FAIL -gt 0 ]]; then
-  printf "\n\033[1;31mResults: %d passed, %d failed\033[0m\n" "$PASS" "$FAIL"
-else
-  printf "\n\033[1;32mResults: %d passed, %d failed\033[0m\n" "$PASS" "$FAIL"
-fi
-[[ $FAIL -eq 0 ]]
 TESTSCRIPT
-
-# Run the test script as testuser, forwarding the environment variables.
-# Use printf %q to safely escape values for the inner shell.
-su - testuser -c "DOTFILES_REPO=$(printf %q "$DOTFILES_REPO") DOTFILES_BRANCH=$(printf %q "$DOTFILES_BRANCH") bash /tmp/dotfiles-test.sh"
 SCRIPT
-    ;;
-esac

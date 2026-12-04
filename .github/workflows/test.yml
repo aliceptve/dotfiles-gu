@@ -1,4 +1,4 @@
-name: Test dotfiles install
+name: Test dotfiles
 
 on:
   push:
@@ -11,8 +11,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Run install tests
-        run: bash test.sh --auto --branch "${{ github.head_ref || github.ref_name }}"
+      - uses: actions/checkout@v4
+      - name: Test installation
+        run: ./test.sh
